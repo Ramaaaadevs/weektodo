@@ -11,6 +11,7 @@ import {
 	type BackupPayload,
 	type ImportBackupResult
 } from '$lib/domain/backup';
+import { parseIcsTasks } from '$lib/domain/ics';
 import {
 	addDays,
 	formatWeekRange,
@@ -624,6 +625,49 @@ class PlannerStore {
 
 	openSearchListResult = (list: TaskList) =>
 		navigateSearchListResult({ setActiveSpace: (s) => this.setActiveSpace(s) }, list);
+
+	async importIcsContent(rawIcs: string): Promise<{ imported: number; skipped: number }> {
+		const parsed = parseIcsTasks(rawIcs);
+		if (parsed.length === 0) {
+			return { imported: 0, skipped: 0 };
+		}
+
+		return this.runAction(async () => {
+			const minDate = parsed[0].scheduledDate;
+			const maxDate = parsed[parsed.length - 1].scheduledDate;
+			const existingTasks = await commands.listWeekTasks(minDate, maxDate);
+			const existingKeys = new Set(
+				existingTasks
+					.filter((task) => task.deletedAt === null && task.scheduledDate !== null)
+					.map((task) => `${task.scheduledDate}::${task.title.trim()}`)
+			);
+
+			let imported = 0;
+			let skipped = 0;
+
+			for (const item of parsed) {
+				const key = `${item.scheduledDate}::${item.title.trim()}`;
+				if (existingKeys.has(key)) {
+					skipped += 1;
+					continue;
+				}
+				await commands.createTask({
+					kind: 'task',
+					title: item.title,
+					notes: item.notes,
+					scheduledDate: item.scheduledDate,
+					startMinute: item.startMinute,
+					durationMinutes: item.durationMinutes,
+					color: item.color
+				});
+				existingKeys.add(key);
+				imported += 1;
+			}
+
+			await this.refreshAllTaskViews();
+			return { imported, skipped };
+		});
+	}
 }
 
 export const plannerStore = new PlannerStore();

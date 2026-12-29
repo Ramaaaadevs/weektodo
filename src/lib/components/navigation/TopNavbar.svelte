@@ -11,6 +11,7 @@
 	import Rows2 from 'lucide-svelte/icons/rows-2';
 	import Search from 'lucide-svelte/icons/search';
 	import Sparkles from 'lucide-svelte/icons/sparkles';
+	import Upload from 'lucide-svelte/icons/upload';
 	import { Button } from '$lib/components/ui/button';
 	import WeekDatePicker from '$lib/components/week/WeekDatePicker.svelte';
 	import {
@@ -20,6 +21,7 @@
 	} from '$lib/domain/window-drag';
 	import { t } from '$lib/i18n';
 	import { plannerStore } from '$lib/stores/planner.svelte';
+	import { toastStore } from '$lib/stores/toast.svelte';
 	import { uiStore } from '$lib/stores/ui.svelte';
 	import { cn } from '$lib/utils';
 	import MoreOptionsMenuContent from './MoreOptionsMenuContent.svelte';
@@ -36,6 +38,33 @@
 	let wasTourOpen = false;
 	let tablistContainer = $state<HTMLElement | null>(null);
 	let spaceMenuRef = $state<ReturnType<typeof SpaceMenuContent> | null>(null);
+	let icsFileInput = $state<HTMLInputElement | null>(null);
+	let isImportingIcs = $state(false);
+
+	async function handleIcsFileSelected(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file || isImportingIcs) return;
+
+		isImportingIcs = true;
+		try {
+			const text = await file.text();
+			const { imported, skipped } = await plannerStore.importIcsContent(text);
+			if (imported === 0 && skipped === 0) {
+				toastStore.show('No events found in .ics file', { variant: 'error' });
+			} else {
+				const skipNote = skipped > 0 ? ` (${skipped} skipped)` : '';
+				toastStore.show(`Imported ${imported} task${imported === 1 ? '' : 's'} from ${file.name}${skipNote}`);
+			}
+		} catch (err) {
+			toastStore.show(err instanceof Error ? err.message : 'Failed to import .ics file', {
+				variant: 'error'
+			});
+		} finally {
+			isImportingIcs = false;
+		}
+	}
 
 	const activeSpaceLabel = $derived.by(() => {
 		if (uiStore.activeSpaceId === null) return t('principalSpace');
@@ -362,6 +391,26 @@
 				>
 					<Sparkles class="size-3.5" />
 				</Button>
+
+				<Button
+					variant="ghost"
+					size="icon"
+					data-tour="nav-import-ics"
+					disabled={isImportingIcs}
+					class="size-6 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+					aria-label="Import .ics"
+					title="Import .ics"
+					onclick={() => icsFileInput?.click()}
+				>
+					<Upload class="size-3.5" />
+				</Button>
+				<input
+					bind:this={icsFileInput}
+					type="file"
+					accept=".ics,text/calendar"
+					class="hidden"
+					onchange={handleIcsFileSelected}
+				/>
 			</div>
 
 			<DropdownMenu.Root>
